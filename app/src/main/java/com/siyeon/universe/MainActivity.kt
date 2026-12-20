@@ -38,6 +38,7 @@ import com.siyeon.universe.apps.FlashApp
 import com.siyeon.universe.apps.GameApp
 import com.siyeon.universe.apps.StopwatchApp
 import com.siyeon.universe.apps.TimerApp
+import com.siyeon.universe.ui.FitToScreen
 import com.siyeon.universe.ui.HomeScreen
 import com.siyeon.universe.ui.LockScreen
 import com.siyeon.universe.ui.PhoneFrame
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                FitToScreen {
                 PhoneFrame(onHomeButton = { if (screen != "lock" && screen != "pin") goHome() }) {
                     when {
                         screen == "lock" -> LockScreen(onUnlock = {
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(screen) { screen = "home" }
                         }
                     }
+                }
                 }
             }
         }

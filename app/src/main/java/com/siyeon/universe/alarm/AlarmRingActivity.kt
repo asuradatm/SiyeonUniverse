@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.siyeon.universe.AppSettings
 import com.siyeon.universe.LoopSound
 import com.siyeon.universe.ui.BigButton
+import com.siyeon.universe.ui.FitToScreen
 import com.siyeon.universe.ui.GlowText
 import com.siyeon.universe.ui.SiyeonColors
 import com.siyeon.universe.ui.SiyeonTheme
@@ -67,6 +68,7 @@ class AlarmRingActivity : ComponentActivity() {
 
         setContent {
             SiyeonTheme {
+                FitToScreen {
                 val now by rememberNow()
                 val transition = rememberInfiniteTransition(label = "wake")
                 val hop by transition.animateFloat(
@@ -106,6 +108,7 @@ class AlarmRingActivity : ComponentActivity() {
                     }
                 }
             }
+        }
         }
     }
 

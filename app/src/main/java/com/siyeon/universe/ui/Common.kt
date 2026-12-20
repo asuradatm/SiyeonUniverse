@@ -298,3 +298,24 @@ fun TotoImage(modifier: Modifier = Modifier, hat: Boolean = false, pose: String 
         modifier = modifier,
     )
 }
+
+/**
+ * The inner phone is laid out for a screen about 380 wide and 860 tall.
+ * On smaller phones (for example Galaxy A5) everything is scaled down evenly so nothing is cut off.
+ * Very large system font sizes are capped a little for the same reason.
+ */
+@Composable
+fun FitToScreen(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val base = androidx.compose.ui.platform.LocalDensity.current
+        val factor = minOf(1f, maxHeight.value / 860f, maxWidth.value / 380f).coerceAtLeast(0.6f)
+        val fitted = androidx.compose.ui.unit.Density(
+            density = base.density * factor,
+            fontScale = base.fontScale.coerceAtMost(1.1f),
+        )
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides fitted,
+            content = content,
+        )
+    }
+}

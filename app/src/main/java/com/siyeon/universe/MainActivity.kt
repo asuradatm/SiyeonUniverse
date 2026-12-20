@@ -16,7 +16,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.siyeon.universe.alarm.AlarmScheduler
+import com.siyeon.universe.apps.AbcApp
 import com.siyeon.universe.apps.AlarmApp
+import com.siyeon.universe.apps.FarmApp
+import com.siyeon.universe.apps.MimicApp
+import com.siyeon.universe.apps.PlantApp
 import com.siyeon.universe.apps.AlbumApp
 import com.siyeon.universe.apps.CalendarApp
 import com.siyeon.universe.apps.DiaryApp
@@ -102,6 +106,10 @@ class MainActivity : ComponentActivity() {
                         screen == "diary" -> DiaryApp(onBack = { screen = "home" })
                         screen == "calendar" -> CalendarApp(onBack = { screen = "home" })
                         screen == "record" -> RecorderApp(onBack = { screen = "home" })
+                        screen == "plant" -> PlantApp(onBack = { screen = "home" })
+                        screen == "farm" -> FarmApp(onBack = { screen = "home" })
+                        screen == "mimic" -> MimicApp(onBack = { screen = "home" })
+                        screen == "abc" -> AbcApp(onBack = { screen = "home" })
                         screen == "settings" -> SettingsApp(
                             onBack = { screen = "home" },
                             openWallpaper = { screen = "wallpaper" },

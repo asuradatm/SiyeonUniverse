@@ -51,11 +51,12 @@ object Apps {
         AppItem("플래시", SiyeonColors.Yellow, R.drawable.ic_app_flash, AppAction.Inside("flash")),
         AppItem("문자", SiyeonColors.Peach, R.drawable.ic_app_sms, AppAction.Messages),
         AppItem("유튜브뮤직", SiyeonColors.Pink, R.drawable.ic_app_ytmusic, AppAction.Installed(YOUTUBE_MUSIC)),
-        AppItem("식물 키우기", SiyeonColors.Mint, R.drawable.ic_app_plant, AppAction.Inside("soon:식물 키우기")),
-        AppItem("농장", SiyeonColors.Peach, R.drawable.ic_app_farm, AppAction.Inside("soon:농장")),
-        AppItem("따라쟁이 토토", SiyeonColors.LavenderLight, R.drawable.ic_app_mimic, AppAction.Inside("soon:따라쟁이 토토")),
-        AppItem("ABC 한글", SiyeonColors.Mint, null, AppAction.Inside("soon:ABC 한글"), iconText = "가A"),
+        AppItem("식물 키우기", SiyeonColors.Mint, R.drawable.ic_app_plant, AppAction.Inside("plant")),
+        AppItem("농장", SiyeonColors.Peach, R.drawable.ic_app_farm, AppAction.Inside("farm")),
+        AppItem("따라쟁이 토토", SiyeonColors.LavenderLight, R.drawable.ic_app_mimic, AppAction.Inside("mimic")),
+        AppItem("ABC 한글", SiyeonColors.Mint, null, AppAction.Inside("abc"), iconText = "가A"),
         AppItem("설정", SiyeonColors.LavenderLight, R.drawable.ic_app_settings, AppAction.Inside("settings")),
+        AppItem("잠금", SiyeonColors.Yellow, R.drawable.ic_app_lock, AppAction.Inside("lock")),
     )
 
     val dock = listOf(

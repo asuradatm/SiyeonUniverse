@@ -122,7 +122,7 @@ class AlarmReceiver : BroadcastReceiver() {
             context, id, ring, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, AlarmScheduler.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_app_alarm)
+            .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("일어날 시간이야!")
             .setContentText("토토가 깨우러 왔어요")
             .setPriority(NotificationCompat.PRIORITY_MAX)

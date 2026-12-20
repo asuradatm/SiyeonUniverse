@@ -50,6 +50,7 @@ import com.siyeon.universe.soundTitle
 import com.siyeon.universe.ui.AppScreen
 import com.siyeon.universe.ui.BigButton
 import com.siyeon.universe.ui.SiyeonColors
+import com.siyeon.universe.ui.TotoImage
 
 private fun label(hour: Int, minute: Int): Pair<String, String> {
     val ampm = if (hour < 12) "오전" else "오후"
@@ -132,7 +133,9 @@ fun AlarmApp(onBack: () -> Unit) {
             }
         } else {
             if (alarms.isEmpty()) {
-                Spacer(Modifier.height(40.dp))
+                Spacer(Modifier.height(30.dp))
+                TotoImage(Modifier.height(150.dp), pose = "sleep")
+                Spacer(Modifier.height(12.dp))
                 Text("아직 알람이 없어요.\n아래 버튼으로 만들어 봐요!", fontSize = 20.sp, color = SiyeonColors.Ink)
             }
             LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {

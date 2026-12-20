@@ -94,7 +94,7 @@ fun TotoBubble(message: String) {
                 .background(SiyeonColors.LavenderLight),
             contentAlignment = Alignment.Center,
         ) {
-            TotoImage(Modifier.height(36.dp))
+            TotoImage(Modifier.height(36.dp), pose = "wave")
         }
         Column {
             Text("토토", fontSize = 13.sp, color = SiyeonColors.SoftPurple)

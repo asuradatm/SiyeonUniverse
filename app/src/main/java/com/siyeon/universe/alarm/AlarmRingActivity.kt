@@ -91,7 +91,7 @@ class AlarmRingActivity : ComponentActivity() {
                             style = GlowText,
                         )
                         Spacer(Modifier.weight(1f))
-                        TotoImage(Modifier.height(240.dp).offset(y = hop.dp))
+                        TotoImage(Modifier.height(240.dp).offset(y = hop.dp), pose = "wave")
                         Spacer(Modifier.weight(1f))
                         BigButton(
                             "일어났어!",

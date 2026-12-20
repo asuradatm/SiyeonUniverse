@@ -232,7 +232,7 @@ fun FlashApp(onBack: () -> Unit) {
 fun ComingSoonApp(title: String, onBack: () -> Unit) {
     AppScreen(title, SiyeonColors.LavenderLight, onBack) {
         Spacer(Modifier.height(40.dp))
-        TotoImage(Modifier.height(200.dp))
+        TotoImage(Modifier.height(200.dp), pose = "wave")
         Spacer(Modifier.height(20.dp))
         Text(
             "토토가 열심히 만들고 있어요!\n다음 버전에서 만나요.",

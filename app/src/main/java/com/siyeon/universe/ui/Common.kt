@@ -286,9 +286,14 @@ fun BigButton(
 }
 
 @Composable
-fun TotoImage(modifier: Modifier = Modifier, hat: Boolean = false) {
+fun TotoImage(modifier: Modifier = Modifier, hat: Boolean = false, pose: String = "sit") {
+    val res = when (pose) {
+        "wave" -> R.drawable.toto_wave
+        "sleep" -> R.drawable.toto_sleep
+        else -> if (hat) R.drawable.toto_hat else R.drawable.toto
+    }
     Image(
-        painter = painterResource(if (hat) R.drawable.toto_hat else R.drawable.toto),
+        painter = painterResource(res),
         contentDescription = "고양이 토토",
         modifier = modifier,
     )

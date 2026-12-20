@@ -126,7 +126,7 @@ private fun PictureGrid(files: List<File>, selectedPath: String? = null, onPick:
 @Composable
 private fun EmptyAlbum(message: String) {
     Spacer(Modifier.height(30.dp))
-    TotoImage(Modifier.height(160.dp))
+    TotoImage(Modifier.height(160.dp), pose = "wave")
     Spacer(Modifier.height(14.dp))
     Text(message, fontSize = 20.sp, color = SiyeonColors.Ink, textAlign = TextAlign.Center, lineHeight = 30.sp)
 }

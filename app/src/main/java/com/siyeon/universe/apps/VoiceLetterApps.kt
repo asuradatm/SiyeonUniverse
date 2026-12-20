@@ -70,6 +70,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /* ======================= 따라쟁이 토토 ======================= */
@@ -82,7 +83,70 @@ private class MicHolder {
     val chunks = ArrayList<ShortArray>()
 }
 
-private val voices = listOf("토토 목소리" to 1.45f, "아기 목소리" to 1.8f, "괴물 목소리" to 0.7f, "내 목소리" to 1.0f)
+/** name, pitch (higher = squeakier), tempo (1 = same speed as the child spoke) */
+private val voices = listOf(
+    Triple("토토 목소리", 1.55, 1.1),
+    Triple("아기 목소리", 1.75, 0.88),
+    Triple("치이카와 목소리", 2.25, 1.05),
+    Triple("내 목소리", 1.0, 1.0),
+)
+
+/**
+ * Makes a recording longer or shorter without changing its pitch (WSOLA):
+ * pieces of the sound are laid over each other where they line up best.
+ */
+private fun timeStretch(x: FloatArray, stretch: Double): FloatArray {
+    val frame = 1024
+    val hs = 256
+    val ha = hs / stretch
+    val tol = 192
+    val outLen = (x.size * stretch).toInt() + frame
+    val out = FloatArray(outLen)
+    val norm = FloatArray(outLen)
+    val win = FloatArray(frame) { i -> (0.5 - 0.5 * kotlin.math.cos(2 * Math.PI * i / frame)).toFloat() }
+    var prev = 0
+    var k = 0
+    while (true) {
+        val outPos = k * hs
+        val nominal = (k * ha).toInt()
+        if (nominal + frame + tol >= x.size || outPos + frame >= outLen) break
+        var actual = nominal
+        if (k > 0) {
+            val natural = prev + hs
+            var best = -Double.MAX_VALUE
+            var d = -tol
+            while (d <= tol) {
+                val cand = nominal + d
+                if (cand >= 0 && cand + frame < x.size && natural + frame < x.size) {
+                    var s = 0.0
+                    var i = 0
+                    while (i < frame) {
+                        s += x[cand + i] * x[natural + i]
+                        i += 4
+                    }
+                    if (s > best) { best = s; actual = cand }
+                }
+                d += 3
+            }
+        }
+        for (i in 0 until frame) {
+            out[outPos + i] += x[actual + i] * win[i]
+            norm[outPos + i] += win[i]
+        }
+        prev = actual
+        k++
+    }
+    for (i in out.indices) if (norm[i] > 1e-3f) out[i] /= norm[i]
+    return out
+}
+
+/** Higher or lower voice at the chosen speed: stretch, then play faster or slower. */
+private fun changeVoice(data: ShortArray, pitch: Double, tempo: Double): ShortArray {
+    if (pitch == 1.0 && tempo == 1.0) return data
+    val f = FloatArray(data.size) { data[it] / 32768f }
+    val stretched = timeStretch(f, pitch / tempo)
+    return ShortArray(stretched.size) { (stretched[it] * 32767f).coerceIn(-32767f, 32767f).toInt().toShort() }
+}
 
 private fun playPcm(data: ShortArray, rate: Int) {
     try {
@@ -179,10 +243,13 @@ fun MimicApp(onBack: () -> Unit) {
             if (data.size < MIC_RATE / 4) {
                 mode = "idle"
             } else {
-                val rate = (MIC_RATE * voices[voice].second).toInt()
+                val (_, pitch, tempo) = voices[voice]
+                mode = "thinking"
+                val changed = withContext(Dispatchers.Default) { changeVoice(data, pitch, tempo) }
+                val rate = (MIC_RATE * pitch).toInt()
                 mode = "talking"
-                playPcm(data, rate)
-                delay(data.size * 1000L / rate + 200)
+                playPcm(changed, rate)
+                delay(changed.size * 1000L / rate + 200)
                 mode = "idle"
             }
         }
@@ -206,6 +273,7 @@ fun MimicApp(onBack: () -> Unit) {
         Text(
             when (mode) {
                 "listening" -> "토토가 듣고 있어요..."
+                "thinking" -> "토토가 목소리를 바꾸고 있어요..."
                 "talking" -> "토토가 따라 해요!"
                 else -> "버튼을 꾹 누르고 말해 봐요"
             },
@@ -223,7 +291,7 @@ fun MimicApp(onBack: () -> Unit) {
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            voices.forEachIndexed { i, (name, _) ->
+            voices.forEachIndexed { i, (name, _, _) ->
                 Text(
                     name,
                     fontSize = 14.sp,
@@ -312,14 +380,8 @@ fun AbcApp(onBack: () -> Unit) {
         t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word")
     }
 
-    val words: List<Word> = remember(level, category, shuffleSeed) {
-        if (category == "랜덤") {
-            wordCategories.flatMap { wordBank[level][it] ?: emptyList() }.shuffled()
-        } else {
-            wordBank[level][category] ?: emptyList()
-        }
-    }
-    var index by remember(level, category, shuffleSeed) { mutableIntStateOf(0) }
+    val words: List<Word> = remember(english, level, category, shuffleSeed) { todaysWords(english, level, category) }
+    var index by remember(english, level, category, shuffleSeed) { mutableIntStateOf(0) }
     var revealed by remember(level, category, shuffleSeed, index, english, reading) { mutableStateOf(false) }
     val word = words[index.coerceIn(0, words.size - 1)]
 
@@ -354,7 +416,9 @@ fun AbcApp(onBack: () -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
+        Text("오늘의 단어 ${words.size}개 · 내일은 새 단어가 나와요", fontSize = 13.sp, color = SiyeonColors.SoftPurple)
+        Spacer(Modifier.height(6.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()

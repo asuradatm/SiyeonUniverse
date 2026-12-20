@@ -122,7 +122,7 @@ fun SettingsApp(onBack: () -> Unit, openWallpaper: () -> Unit) {
                 }
             }
             Section("앱 정보") {
-                Text("시연유니버스 크리스마스 에디션 1.2", fontSize = 16.sp, color = SiyeonColors.Ink)
+                Text("시연유니버스 크리스마스 에디션 1.3", fontSize = 16.sp, color = SiyeonColors.Ink)
                 Text("사진·그림·녹음·일기는 이 폰 안에만 저장돼요.", fontSize = 14.sp, color = SiyeonColors.SoftPurple)
             }
             Spacer(Modifier.height(14.dp))

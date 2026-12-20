@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siyeon.universe.R
+import com.siyeon.universe.Sfx
+import com.siyeon.universe.Speaker
+import com.siyeon.universe.rememberSpeaker
 import com.siyeon.universe.ui.AppScreen
 import com.siyeon.universe.ui.BigButton
 import com.siyeon.universe.ui.SiyeonColors
@@ -174,9 +177,20 @@ private fun LevelSelect(title: String, color: Color, unlocked: Int, allDone: Boo
     }
 }
 
+/** Fanfare, a little bell, and 토토 says 야옹. */
+suspend fun cheer(speaker: Speaker) {
+    Sfx.play("win")
+    delay(650)
+    Sfx.play("bell")
+    delay(250)
+    speaker.say("야옹! 잘했어!", pitch = 1.7f, rate = 1.05f)
+}
+
 /** Shown when a level is won: 토토 cheers, then the next level or the level list. */
 @Composable
 fun LevelClear(level: Int, onNext: () -> Unit, onLevels: () -> Unit, modifier: Modifier = Modifier) {
+    val speaker = rememberSpeaker()
+    LaunchedEffect(Unit) { cheer(speaker) }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         TotoImage(Modifier.height(150.dp), pose = "wave")
         Text(
@@ -240,6 +254,7 @@ fun MemoryGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: ()
             val b = deck[open[1]]
             tries++
             if (a.face == b.face) {
+                Sfx.play("match")
                 matched.addAll(open)
                 open.clear()
             } else {
@@ -270,7 +285,10 @@ fun MemoryGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: ()
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(if (faceUp) card.color else SiyeonColors.Lavender)
-                                    .clickable(enabled = !faceUp && open.size < 2) { open.add(card.id) },
+                                    .clickable(enabled = !faceUp && open.size < 2) {
+                                        Sfx.play("flip")
+                                        open.add(card.id)
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (faceUp) {

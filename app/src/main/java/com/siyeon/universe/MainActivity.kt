@@ -23,6 +23,7 @@ import com.siyeon.universe.apps.MimicApp
 import com.siyeon.universe.apps.PlantApp
 import com.siyeon.universe.apps.AlbumApp
 import com.siyeon.universe.apps.CalendarApp
+import com.siyeon.universe.apps.CameraApp
 import com.siyeon.universe.apps.DiaryApp
 import com.siyeon.universe.apps.DrawApp
 import com.siyeon.universe.apps.MemoApp
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         hideRealPhoneBars()
         AppSettings.load(this)
+        Thread { Sfx.warmUp() }.start()
         AlarmScheduler.scheduleAll(this)
 
         setContent {
@@ -78,9 +80,13 @@ class MainActivity : ComponentActivity() {
 
                 PhoneFrame(onHomeButton = { if (screen != "lock" && screen != "pin") goHome() }) {
                     when {
-                        screen == "lock" -> LockScreen(onUnlock = { screen = if (AppSettings.pin != null) "pin" else "home" })
+                        screen == "lock" -> LockScreen(onUnlock = {
+                            if (AppSettings.pin == null) Sfx.play("unlock")
+                            screen = if (AppSettings.pin != null) "pin" else "home"
+                        })
                         screen == "pin" -> PinScreen(title = "비밀번호를 눌러요", onCancel = { screen = "lock" }) { code ->
                             val ok = code == AppSettings.pin
+                            if (ok) Sfx.play("unlock")
                             if (ok) screen = "home"
                             ok
                         }
@@ -110,6 +116,7 @@ class MainActivity : ComponentActivity() {
                         screen == "farm" -> FarmApp(onBack = { screen = "home" })
                         screen == "mimic" -> MimicApp(onBack = { screen = "home" })
                         screen == "abc" -> AbcApp(onBack = { screen = "home" })
+                        screen == "camera" -> CameraApp(onBack = { screen = "home" })
                         screen == "settings" -> SettingsApp(
                             onBack = { screen = "home" },
                             openWallpaper = { screen = "wallpaper" },

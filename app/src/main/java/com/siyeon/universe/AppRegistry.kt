@@ -60,7 +60,7 @@ object Apps {
     )
 
     val dock = listOf(
-        AppItem("카메라", SiyeonColors.Pink, R.drawable.ic_app_camera, AppAction.Inside("soon:카메라")),
+        AppItem("카메라", SiyeonColors.Pink, R.drawable.ic_app_camera, AppAction.Inside("camera")),
         AppItem("그리기", SiyeonColors.Yellow, R.drawable.ic_app_draw, AppAction.Inside("draw")),
         AppItem("전화", SiyeonColors.Mint, R.drawable.ic_app_phone, AppAction.Dialer),
         AppItem("유튜브", SiyeonColors.LavenderLight, R.drawable.ic_app_youtube, AppAction.Installed(YOUTUBE)),

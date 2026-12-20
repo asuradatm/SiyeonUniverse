@@ -1,7 +1,14 @@
 package com.siyeon.universe.apps
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableLongStateOf
+import kotlin.math.roundToInt
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -52,6 +59,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siyeon.universe.R
+import com.siyeon.universe.Sfx
+import com.siyeon.universe.rememberSpeaker
 import com.siyeon.universe.ui.AppScreen
 import com.siyeon.universe.ui.BigButton
 import com.siyeon.universe.ui.SiyeonColors
@@ -65,31 +74,54 @@ import kotlin.random.Random
 
 private fun moleTarget(level: Int) = 5 + level
 private fun moleInterval(level: Int) = (1150L - (level - 1) * 23L).coerceAtLeast(480L)
+private val ouch = listOf("아포~", "하지마~", "아야!")
 
 @Composable
 fun MoleGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () -> Unit) {
     val target = moleTarget(level)
+    val speaker = rememberSpeaker()
     var score by remember { mutableIntStateOf(0) }
     var timeLeft by remember { mutableIntStateOf(30) }
     var running by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
     var up by remember { mutableIntStateOf(-1) }
+    var totoUp by remember { mutableStateOf(false) }
+    var hitThisRound by remember { mutableStateOf(false) }
     var bonked by remember { mutableIntStateOf(-1) }
+    var lastVoice by remember { mutableLongStateOf(0L) }
+
+    fun voice(text: String, pitch: Float) {
+        lastVoice = System.currentTimeMillis()
+        speaker.say(text, pitch = pitch, rate = 1.1f)
+    }
 
     LaunchedEffect(running) {
         if (running) {
             val start = System.currentTimeMillis()
             while (running) {
+                // the last mole got away: tease a little (not every time, so it isn't noisy)
+                if (up >= 0 && !totoUp && !hitThisRound && System.currentTimeMillis() - lastVoice > 1800) {
+                    voice("메~롱", 1.6f)
+                }
                 val left = 30 - ((System.currentTimeMillis() - start) / 1000).toInt()
                 timeLeft = left.coerceAtLeast(0)
                 if (left <= 0) {
                     running = false
                     finished = true
                     up = -1
+                    if (score < target) Sfx.play("wrong")
                 } else {
                     var next = Random.nextInt(9)
                     if (next == up) next = (next + 1) % 9
+                    totoUp = Random.nextInt(100) < 15
+                    hitThisRound = false
                     up = next
+                    if (totoUp) {
+                        Sfx.play("bell")
+                        voice("야옹", 1.8f)
+                    } else {
+                        Sfx.play("pop")
+                    }
                     delay(moleInterval(level))
                 }
             }
@@ -97,81 +129,95 @@ fun MoleGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () -
     }
 
     val won = finished && score >= target
-    LaunchedEffect(won) { if (won) onClear() }
 
     AppScreen("두더지 잡기 ${level}단계", SiyeonColors.Mint, onLevels) {
         if (won) {
             Spacer(Modifier.height(30.dp))
             LevelClear(level, onNext, onLevels)
+            LaunchedEffect(Unit) { onClear() }
         } else {
-        Text("30초 안에 ${target}마리를 잡아요!", fontSize = 18.sp, color = SiyeonColors.Ink)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("잡은 수 $score / $target", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
-            Text("남은 시간 $timeLeft", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Ink)
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
-            (0 until 3).forEach { r ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    (0 until 3).forEach { c ->
-                        val i = r * 3 + c
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .clickable(enabled = running) {
-                                    if (up == i) {
-                                        score++
-                                        bonked = i
-                                        up = -1
-                                    }
-                                },
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
+            Text("30초 안에 ${target}마리! 토토는 때리면 안 돼요", fontSize = 17.sp, color = SiyeonColors.Ink)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("잡은 수 $score / $target", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
+                Text("남은 시간 $timeLeft", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Ink)
+            }
+            Spacer(Modifier.height(12.dp))
+            Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
+                (0 until 3).forEach { r ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        (0 until 3).forEach { c ->
+                            val i = r * 3 + c
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.9f)
-                                    .height(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF6B4A3A)),
-                            )
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = up == i,
-                                enter = slideInVertically { it / 2 } + fadeIn(),
-                                exit = slideOutVertically { it / 2 } + fadeOut(),
-                                modifier = Modifier.padding(bottom = 14.dp),
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .clickable(enabled = running) {
+                                        if (up == i) {
+                                            if (totoUp) {
+                                                voice("야옹! 나는 토토야~", 1.7f)
+                                            } else {
+                                                score++
+                                                Sfx.play("place")
+                                                voice(ouch.random(), 1.5f)
+                                            }
+                                            hitThisRound = true
+                                            bonked = i
+                                            up = -1
+                                        }
+                                    },
+                                contentAlignment = Alignment.BottomCenter,
                             ) {
-                                Text("🐹", fontSize = 58.sp)
-                            }
-                            if (bonked == i && up != i) {
-                                Text(
-                                    "뿅!",
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFE0485A),
-                                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.9f)
+                                        .height(36.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF6B4A3A)),
                                 )
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = up == i,
+                                    enter = slideInVertically { it / 2 } + fadeIn(),
+                                    exit = slideOutVertically { it / 2 } + fadeOut(),
+                                    modifier = Modifier.padding(bottom = 12.dp),
+                                ) {
+                                    if (totoUp) {
+                                        TotoImage(Modifier.height(78.dp))
+                                    } else {
+                                        Text("🐹", fontSize = 58.sp)
+                                    }
+                                }
+                                if (bonked == i && up != i) {
+                                    Text(
+                                        "뿅!",
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFE0485A),
+                                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        if (finished) {
-            Text("아쉬워요! ${target - score}마리만 더 잡으면 돼요", fontSize = 20.sp, color = Color(0xFFE0485A), fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-        }
-        if (!running) {
-            BigButton(if (finished) "다시 하기" else "시작!", SiyeonColors.Lavender, Modifier.fillMaxWidth(), textColor = Color.White) {
-                score = 0
-                timeLeft = 30
-                bonked = -1
-                finished = false
-                running = true
+            if (finished) {
+                Text(
+                    "아쉬워요! ${target - score}마리만 더 잡으면 돼요",
+                    fontSize = 20.sp, color = Color(0xFFE0485A), fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(8.dp))
             }
-        }
-        Spacer(Modifier.height(16.dp))
+            if (!running) {
+                BigButton(if (finished) "다시 하기" else "시작!", SiyeonColors.Lavender, Modifier.fillMaxWidth(), textColor = Color.White) {
+                    score = 0
+                    timeLeft = 30
+                    bonked = -1
+                    finished = false
+                    running = true
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -203,20 +249,9 @@ private val shapes: List<List<Pair<Int, Int>>> = listOf(
 private val blockColors = listOf(
     Color(0xFFFF8FA3), Color(0xFFFFC46B), Color(0xFF7CD4A0), Color(0xFF7CC0F2), Color(0xFFB79BEA), Color(0xFFFFA07A),
 )
+private val Stone = Color(0xFFB8AFC8)
 
 private fun randomPiece() = Piece(shapes.random(), blockColors.random())
-
-private fun fits(board: List<Color?>, p: Piece, r: Int, c: Int): Boolean =
-    p.cells.all { (dr, dc) ->
-        val rr = r + dr
-        val cc = c + dc
-        rr in 0 until N && cc in 0 until N && board[rr * N + cc] == null
-    }
-
-private fun fitsAnywhere(board: List<Color?>, p: Piece): Boolean =
-    (0 until N).any { r -> (0 until N).any { c -> fits(board, p, r, c) } }
-
-private val Stone = Color(0xFFB8AFC8)
 private fun blockTarget(level: Int) = 20 + level * 6
 private fun stonesFor(level: Int) = (level - 1) / 3
 
@@ -231,119 +266,218 @@ private fun startBoard(level: Int): List<Color?> {
     return cells
 }
 
+private fun fits(board: List<Color?>, p: Piece, r: Int, c: Int): Boolean =
+    p.cells.all { (dr, dc) ->
+        val rr = r + dr
+        val cc = c + dc
+        rr in 0 until N && cc in 0 until N && board[rr * N + cc] == null
+    }
+
+private fun fitsAnywhere(board: List<Color?>, p: Piece): Boolean =
+    (0 until N).any { r -> (0 until N).any { c -> fits(board, p, r, c) } }
+
+/** Rows and columns that would be full once these cells are filled. */
+private fun linesToClear(board: List<Color?>, extra: Set<Int>): Set<Int> {
+    val filled = { i: Int -> board[i] != null || i in extra }
+    val out = HashSet<Int>()
+    for (r in 0 until N) if ((0 until N).all { c -> filled(r * N + c) }) (0 until N).forEach { c -> out.add(r * N + c) }
+    for (c in 0 until N) if ((0 until N).all { r -> filled(r * N + c) }) (0 until N).forEach { r -> out.add(r * N + c) }
+    return out
+}
+
 @Composable
 fun BlockGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () -> Unit) {
     val target = blockTarget(level)
+    val density = LocalDensity.current
     val board = remember { mutableStateListOf<Color?>().apply { addAll(startBoard(level)) } }
     val tray = remember { mutableStateListOf<Piece?>(randomPiece(), randomPiece(), randomPiece()) }
-    var selected by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
     var over by remember { mutableStateOf(false) }
 
-    fun place(r: Int, c: Int) {
-        val p = tray.getOrNull(selected) ?: return
-        if (!fits(board, p, r, c)) return
+    // where things are on screen, for dragging
+    var rootPos by remember { mutableStateOf(Offset.Zero) }
+    var boardRect by remember { mutableStateOf(Rect.Zero) }
+    val trayRects = remember { mutableStateListOf(Rect.Zero, Rect.Zero, Rect.Zero) }
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    val lift = with(density) { 80.dp.toPx() }
+    val boardPad = with(density) { 4.dp.toPx() }
+
+    fun cellSize(): Float = (boardRect.width - boardPad * 2) / N
+
+    /** The piece floats above the finger; this is the board cell under its top-left corner. */
+    fun targetFor(p: Piece, at: Offset): Pair<Int, Int>? {
+        val cell = cellSize()
+        if (cell <= 0f) return null
+        val left = at.x - p.cols * cell / 2
+        val top = at.y - lift - p.rows * cell / 2
+        val c = ((left - boardRect.left - boardPad) / cell).roundToInt()
+        val r = ((top - boardRect.top - boardPad) / cell).roundToInt()
+        return if (fits(board, p, r, c)) r to c else null
+    }
+
+    fun place(p: Piece, r: Int, c: Int, index: Int) {
         p.cells.forEach { (dr, dc) -> board[(r + dr) * N + (c + dc)] = p.color }
         score += p.cells.size
-        tray[selected] = null
-        val fullRows = (0 until N).filter { rr -> (0 until N).all { cc -> board[rr * N + cc] != null } }
-        val fullCols = (0 until N).filter { cc -> (0 until N).all { rr -> board[rr * N + cc] != null } }
-        fullRows.forEach { rr -> (0 until N).forEach { cc -> board[rr * N + cc] = null } }
-        fullCols.forEach { cc -> (0 until N).forEach { rr -> board[rr * N + cc] = null } }
-        score += (fullRows.size + fullCols.size) * 10
+        tray[index] = null
+        val clearing = linesToClear(board, emptySet())
+        clearing.forEach { board[it] = null }
+        val lines = (0 until N).count { rr -> (0 until N).all { cc -> (rr * N + cc) in clearing } } +
+            (0 until N).count { cc -> (0 until N).all { rr -> (rr * N + cc) in clearing } }
+        score += lines * 10
+        if (lines > 0) Sfx.play("chime") else Sfx.play("place")
         if (tray.all { it == null }) {
             tray[0] = randomPiece(); tray[1] = randomPiece(); tray[2] = randomPiece()
         }
-        selected = tray.indexOfFirst { it != null }.coerceAtLeast(0)
         over = tray.filterNotNull().none { fitsAnywhere(board, it) }
+        if (over && score < target) Sfx.play("wrong")
+    }
+
+    fun drop() {
+        val i = dragIndex
+        val p = tray.getOrNull(i)
+        if (p != null) {
+            val t = targetFor(p, finger)
+            if (t != null) place(p, t.first, t.second, i) else Sfx.play("bump")
+        }
+        dragIndex = -1
     }
 
     fun restart() {
         val fresh = startBoard(level)
         for (i in 0 until N * N) board[i] = fresh[i]
         tray[0] = randomPiece(); tray[1] = randomPiece(); tray[2] = randomPiece()
-        selected = 0
         score = 0
         over = false
     }
 
+    val dragged = tray.getOrNull(dragIndex)
+    val ghostAt = if (dragged != null) targetFor(dragged, finger) else null
+    val ghost: Set<Int> = if (dragged != null && ghostAt != null) {
+        dragged.cells.map { (dr, dc) -> (ghostAt.first + dr) * N + ghostAt.second + dc }.toSet()
+    } else emptySet()
+    val willClear = if (ghost.isEmpty()) emptySet() else linesToClear(board, ghost)
     val won = score >= target
-    LaunchedEffect(won) { if (won) onClear() }
 
-    AppScreen("블록 맞추기 ${level}단계", SiyeonColors.Blue, onLevels) {
-        if (won) {
-            Spacer(Modifier.height(30.dp))
-            LevelClear(level, onNext, onLevels)
-        } else {
-        Text("점수 $score / $target", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
-        Text(
-            if (over) "더 놓을 곳이 없어요! 다시 해 봐요" else "조각을 고르고, 놓을 칸을 눌러요",
-            fontSize = 17.sp,
-            color = SiyeonColors.Ink,
-        )
-        Spacer(Modifier.height(8.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.8f))
-                .padding(4.dp),
-        ) {
-            (0 until N).forEach { r ->
-                Row(modifier = Modifier.weight(1f)) {
-                    (0 until N).forEach { c ->
-                        val color = board[r * N + c]
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .padding(1.5.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(color ?: Color(0xFFEDE6FA))
-                                .clickable(enabled = !over) { place(r, c) },
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            tray.forEachIndexed { i, p ->
-                Box(
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootPos = it.positionInRoot() }) {
+        AppScreen("블록 맞추기 ${level}단계", SiyeonColors.Blue, onLevels) {
+            if (won) {
+                Spacer(Modifier.height(30.dp))
+                LevelClear(level, onNext, onLevels)
+                LaunchedEffect(Unit) { onClear() }
+            } else {
+                Text("점수 $score / $target", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
+                Text(
+                    if (over) "더 놓을 곳이 없어요! 다시 해 봐요" else "아래 조각을 끌어다 판에 놓아요",
+                    fontSize = 17.sp,
+                    color = SiyeonColors.Ink,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.White.copy(alpha = if (p == null) 0.3f else 0.9f))
-                        .border(if (i == selected && p != null) 4.dp else 0.dp, SiyeonColors.Lavender, RoundedCornerShape(18.dp))
-                        .clickable(enabled = p != null) { selected = i },
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.8f))
+                        .onGloballyPositioned { boardRect = it.boundsInRoot() }
+                        .padding(4.dp),
                 ) {
-                    if (p != null) {
-                        Column {
-                            (0 until p.rows).forEach { r ->
-                                Row {
-                                    (0 until p.cols).forEach { c ->
-                                        Box(
-                                            modifier = Modifier
-                                                .size(18.dp)
-                                                .padding(1.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(if ((r to c) in p.cells) p.color else Color.Transparent),
-                                        )
-                                    }
+                    (0 until N).forEach { r ->
+                        Row(modifier = Modifier.weight(1f)) {
+                            (0 until N).forEach { c ->
+                                val i = r * N + c
+                                val placed = board[i]
+                                val color = when {
+                                    dragged != null && i in willClear -> dragged.color
+                                    placed != null -> placed
+                                    dragged != null && i in ghost -> dragged.color.copy(alpha = 0.45f)
+                                    else -> Color(0xFFEDE6FA)
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .padding(1.5.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(color)
+                                        .then(
+                                            if (i in willClear) Modifier.border(2.dp, Color.White, RoundedCornerShape(5.dp))
+                                            else Modifier,
+                                        ),
+                                )
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    tray.forEachIndexed { i, p ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = if (p == null) 0.3f else 0.9f))
+                                .onGloballyPositioned { trayRects[i] = it.boundsInRoot() }
+                                .pointerInput(i, p, over) {
+                                    if (p != null && !over) {
+                                        detectDragGestures(
+                                            onDragStart = { start ->
+                                                finger = trayRects[i].topLeft + start
+                                                dragIndex = i
+                                                Sfx.play("flip")
+                                            },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                finger += amount
+                                            },
+                                            onDragEnd = { drop() },
+                                            onDragCancel = { dragIndex = -1 },
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (p != null && i != dragIndex) MiniPiece(p, 18.dp, 1f)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                BigButton(
+                    "다시 하기", if (over) SiyeonColors.Lavender else Color.White, Modifier.fillMaxWidth(),
+                    textColor = if (over) Color.White else SiyeonColors.Ink,
+                ) { restart() }
+                Spacer(Modifier.height(14.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
-        BigButton("다시 하기", if (over) SiyeonColors.Lavender else Color.White, Modifier.fillMaxWidth(),
-            textColor = if (over) Color.White else SiyeonColors.Ink) { restart() }
-        Spacer(Modifier.height(14.dp))
+        // the piece being dragged, faint, just above the finger
+        if (dragged != null) {
+            val cell = cellSize().coerceAtLeast(1f)
+            val cellDp = with(density) { cell.toDp() }
+            val x = finger.x - rootPos.x - dragged.cols * cell / 2
+            val y = finger.y - rootPos.y - lift - dragged.rows * cell / 2
+            Box(modifier = Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }) {
+                MiniPiece(dragged, cellDp, 0.6f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPiece(p: Piece, cell: androidx.compose.ui.unit.Dp, alpha: Float) {
+    Column {
+        (0 until p.rows).forEach { r ->
+            Row {
+                (0 until p.cols).forEach { c ->
+                    Box(
+                        modifier = Modifier
+                            .size(cell)
+                            .padding(1.5.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if ((r to c) in p.cells) p.color.copy(alpha = alpha) else Color.Transparent),
+                    )
+                }
+            }
         }
     }
 }
@@ -394,6 +528,7 @@ fun MazeGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () -
     val goal = rows * cols - 1
     val won = pos == goal
     val toto: ImageBitmap = ImageBitmap.imageResource(R.drawable.toto)
+    val speaker = rememberSpeaker()
 
     fun move(dr: Int, dc: Int) {
         if (won) return
@@ -407,10 +542,20 @@ fun MazeGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () -
         }
         val nr = r + dr
         val nc = c + dc
-        if (!blocked && nr in 0 until rows && nc in 0 until cols) pos = nr * cols + nc
+        if (!blocked && nr in 0 until rows && nc in 0 until cols) {
+            pos = nr * cols + nc
+            Sfx.play("step")
+        } else {
+            Sfx.play("bump")
+        }
     }
 
-    LaunchedEffect(won) { if (won) onClear() }
+    LaunchedEffect(won) {
+        if (won) {
+            onClear()
+            cheer(speaker)
+        }
+    }
 
     AppScreen("미로 찾기 ${level}단계", SiyeonColors.Peach, onLevels) {
         Text(

@@ -1,0 +1,101 @@
+package com.siyeon.universe
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.siyeon.universe.alarm.AlarmScheduler
+import com.siyeon.universe.apps.AlarmApp
+import com.siyeon.universe.apps.CalculatorApp
+import com.siyeon.universe.apps.ComingSoonApp
+import com.siyeon.universe.apps.FlashApp
+import com.siyeon.universe.apps.GameApp
+import com.siyeon.universe.apps.StopwatchApp
+import com.siyeon.universe.apps.TimerApp
+import com.siyeon.universe.ui.HomeScreen
+import com.siyeon.universe.ui.LockScreen
+import com.siyeon.universe.ui.PhoneFrame
+import com.siyeon.universe.ui.SiyeonTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        hideRealPhoneBars()
+        AlarmScheduler.scheduleAll(this)
+
+        setContent {
+            SiyeonTheme {
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                // "lock", "home", or the name of an app opened inside 시연유니버스
+                var screen by rememberSaveable { mutableStateOf("lock") }
+                val pager = rememberPagerState(pageCount = { 2 })
+
+                fun goHome() {
+                    screen = "home"
+                    scope.launch { pager.scrollToPage(0) }
+                }
+
+                BackHandler(enabled = screen != "lock" && !(screen == "home" && pager.currentPage == 0)) {
+                    if (screen == "home") {
+                        scope.launch { pager.animateScrollToPage(0) }
+                    } else {
+                        screen = "home"
+                    }
+                }
+
+                PhoneFrame(onHomeButton = { if (screen != "lock") goHome() }) {
+                    when {
+                        screen == "lock" -> LockScreen(onUnlock = { screen = "home" })
+                        screen == "home" -> HomeScreen(pager) { app ->
+                            when (val action = app.action) {
+                                is AppAction.Inside -> { screen = action.screen }
+                                is AppAction.Installed -> { openInstalledApp(context, action.packageName) }
+                                AppAction.Dialer -> { openDialer(context) }
+                                AppAction.Messages -> { openMessages(context) }
+                            }
+                        }
+                        screen == "alarm" -> AlarmApp(onBack = { screen = "home" })
+                        screen == "stopwatch" -> StopwatchApp(onBack = { screen = "home" })
+                        screen == "timer" -> TimerApp(onBack = { screen = "home" })
+                        screen == "calc" -> CalculatorApp(onBack = { screen = "home" })
+                        screen == "flash" -> FlashApp(onBack = { screen = "home" })
+                        screen == "game" -> GameApp(onBack = { screen = "home" })
+                        screen.startsWith("soon:") ->
+                            ComingSoonApp(screen.removePrefix("soon:"), onBack = { screen = "home" })
+                        else -> {
+                            LaunchedEffect(screen) { screen = "home" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideRealPhoneBars()
+    }
+
+    /** Hides the real phone's status and navigation bars so the inner phone fills the screen. */
+    private fun hideRealPhoneBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+}

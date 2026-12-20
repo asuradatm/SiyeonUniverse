@@ -1,0 +1,193 @@
+package com.siyeon.universe.apps
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.siyeon.universe.alarm.Alarm
+import com.siyeon.universe.alarm.AlarmScheduler
+import com.siyeon.universe.alarm.AlarmStore
+import com.siyeon.universe.ui.AppScreen
+import com.siyeon.universe.ui.BigButton
+import com.siyeon.universe.ui.SiyeonColors
+
+private fun label(a: Alarm): Pair<String, String> {
+    val ampm = if (a.hour < 12) "오전" else "오후"
+    val h = if (a.hour % 12 == 0) 12 else a.hour % 12
+    return ampm to "%d:%02d".format(h, a.minute)
+}
+
+@Composable
+fun AlarmApp(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var alarms by remember { mutableStateOf(AlarmStore.load(context)) }
+    var editing by remember { mutableStateOf(false) }
+    var hour by remember { mutableIntStateOf(7) }
+    var minute by remember { mutableIntStateOf(30) }
+
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        AlarmScheduler.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun update(list: List<Alarm>) {
+        AlarmStore.save(context, list)
+        alarms = AlarmStore.load(context)
+    }
+
+    AppScreen("알람", SiyeonColors.Blue, onBack) {
+        if (editing) {
+            Spacer(Modifier.height(20.dp))
+            Text("몇 시에 깨워줄까요?", fontSize = 22.sp, color = SiyeonColors.Ink)
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Stepper(
+                    value = (if (hour < 12) "오전" else "오후"),
+                    onUp = { hour = (hour + 12) % 24 },
+                    onDown = { hour = (hour + 12) % 24 },
+                    what = "오전 오후",
+                )
+                Stepper(
+                    value = (if (hour % 12 == 0) 12 else hour % 12).toString(),
+                    onUp = { hour = if (hour % 12 == 11) hour - 11 else hour + 1 },
+                    onDown = { hour = if (hour % 12 == 0) hour + 11 else hour - 1 },
+                    what = "시",
+                )
+                Text(":", fontSize = 40.sp, color = SiyeonColors.Purple)
+                Stepper(
+                    value = "%02d".format(minute),
+                    onUp = { minute = (minute + 5) % 60 },
+                    onDown = { minute = (minute + 55) % 60 },
+                    what = "분",
+                )
+            }
+            Spacer(Modifier.height(28.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigButton("취소", Color.White) { editing = false }
+                BigButton("저장", SiyeonColors.Lavender, textColor = Color.White) {
+                    val id = (alarms.maxOfOrNull { it.id } ?: 0) + 1
+                    val alarm = Alarm(id, hour, minute, true)
+                    update(alarms + alarm)
+                    AlarmScheduler.schedule(context, alarm)
+                    editing = false
+                }
+            }
+        } else {
+            if (alarms.isEmpty()) {
+                Spacer(Modifier.height(40.dp))
+                Text("아직 알람이 없어요.\n아래 버튼으로 만들어 봐요!", fontSize = 20.sp, color = SiyeonColors.Ink)
+            }
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                items(alarms, key = { it.id }) { a ->
+                    val (ampm, time) = label(a)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.White.copy(alpha = if (a.enabled) 0.9f else 0.55f))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(ampm, fontSize = 15.sp, color = SiyeonColors.SoftPurple)
+                            Text(time, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
+                        }
+                        Text(
+                            "지우기",
+                            fontSize = 15.sp,
+                            color = SiyeonColors.SoftPurple,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    AlarmScheduler.cancel(context, a.id)
+                                    update(alarms.filter { it.id != a.id })
+                                }
+                                .padding(10.dp),
+                        )
+                        Switch(
+                            checked = a.enabled,
+                            onCheckedChange = { on ->
+                                val changed = a.copy(enabled = on)
+                                update(alarms.map { if (it.id == a.id) changed else it })
+                                AlarmScheduler.schedule(context, changed)
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = SiyeonColors.Lavender),
+                        )
+                    }
+                }
+            }
+            BigButton("+ 알람 만들기", SiyeonColors.Lavender, textColor = Color.White, modifier = Modifier.fillMaxWidth()) {
+                editing = true
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun Stepper(value: String, onUp: () -> Unit, onDown: () -> Unit, what: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        RoundArrow("▲", "$what 올리기", onUp)
+        Text(value, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
+        RoundArrow("▼", "$what 내리기", onDown)
+    }
+}
+
+@Composable
+private fun RoundArrow(symbol: String, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, fontSize = 20.sp, color = SiyeonColors.Lavender)
+    }
+}

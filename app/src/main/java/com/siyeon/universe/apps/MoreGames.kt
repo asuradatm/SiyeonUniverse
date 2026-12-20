@@ -252,7 +252,8 @@ private val blockColors = listOf(
 private val Stone = Color(0xFFB8AFC8)
 
 private fun randomPiece() = Piece(shapes.random(), blockColors.random())
-private fun blockTarget(level: Int) = 20 + level * 6
+/** Points to reach: level 1 = 300 (about 3 lines), +100 each level, level 30 = 3,200. */
+private fun blockTarget(level: Int) = 200 + level * 100
 private fun stonesFor(level: Int) = (level - 1) / 3
 
 private fun startBoard(level: Int): List<Color?> {
@@ -293,6 +294,14 @@ fun BlockGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () 
     val tray = remember { mutableStateListOf<Piece?>(randomPiece(), randomPiece(), randomPiece()) }
     var score by remember { mutableIntStateOf(0) }
     var over by remember { mutableStateOf(false) }
+    var lastBonus by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(lastBonus) {
+        if (lastBonus > 0) {
+            delay(1200)
+            lastBonus = 0
+        }
+    }
 
     // where things are on screen, for dragging
     var rootPos by remember { mutableStateOf(Offset.Zero) }
@@ -324,8 +333,14 @@ fun BlockGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () 
         clearing.forEach { board[it] = null }
         val lines = (0 until N).count { rr -> (0 until N).all { cc -> (rr * N + cc) in clearing } } +
             (0 until N).count { cc -> (0 until N).all { rr -> (rr * N + cc) in clearing } }
-        score += lines * 10
-        if (lines > 0) Sfx.play("chime") else Sfx.play("place")
+        // a cleared line is worth 100; clearing several at once adds 50 for each extra line
+        if (lines > 0) {
+            score += lines * 100 + (lines - 1) * 50
+            lastBonus = lines * 100 + (lines - 1) * 50
+            Sfx.play("chime")
+        } else {
+            Sfx.play("place")
+        }
         if (tray.all { it == null }) {
             tray[0] = randomPiece(); tray[1] = randomPiece(); tray[2] = randomPiece()
         }
@@ -368,7 +383,11 @@ fun BlockGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () 
             } else {
                 Text("점수 $score / $target", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
                 Text(
-                    if (over) "더 놓을 곳이 없어요! 다시 해 봐요" else "아래 조각을 끌어다 판에 놓아요",
+                    when {
+                        lastBonus > 0 -> "펑! +$lastBonus점"
+                        over -> "더 놓을 곳이 없어요! 다시 해 봐요"
+                        else -> "줄을 꽉 채워서 터트리면 100점!"
+                    },
                     fontSize = 17.sp,
                     color = SiyeonColors.Ink,
                 )

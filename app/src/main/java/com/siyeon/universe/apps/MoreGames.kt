@@ -136,7 +136,7 @@ fun MoleGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () -
                                     .clip(CircleShape)
                                     .background(Color(0xFF6B4A3A)),
                             )
-                            AnimatedVisibility(
+                            androidx.compose.animation.AnimatedVisibility(
                                 visible = up == i,
                                 enter = slideInVertically { it / 2 } + fadeIn(),
                                 exit = slideOutVertically { it / 2 } + fadeOut(),

@@ -66,7 +66,7 @@ fun LockScreen(onUnlock: () -> Unit) {
                 modifier = Modifier
                     .padding(top = 6.dp)
                     .fillMaxWidth(0.92f)
-                    .aspectRatio(420f / 280f),
+                    .aspectRatio(1380f / 772f),
             )
             Spacer(Modifier.weight(1f))
             UnlockSlider(onUnlock)

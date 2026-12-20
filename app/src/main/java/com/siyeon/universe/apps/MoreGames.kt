@@ -384,7 +384,7 @@ fun BlockGame(level: Int, onClear: () -> Unit, onNext: () -> Unit, onLevels: () 
                 Text("점수 $score / $target", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = SiyeonColors.Purple)
                 Text(
                     when {
-                        lastBonus > 0 -> "펑! +$lastBonus점"
+                        lastBonus > 0 -> "펑! +${lastBonus}점"
                         over -> "더 놓을 곳이 없어요! 다시 해 봐요"
                         else -> "줄을 꽉 채워서 터트리면 100점!"
                     },

@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +61,7 @@ fun HomeScreen(pagerState: PagerState, onOpen: (AppItem) -> Unit) {
                     .background(Color.White.copy(alpha = 0.78f))
                     .padding(vertical = 10.dp),
             ) {
-                Apps.dock.forEach { AppIcon(it, Modifier.weight(1f), onOpen) }
+                Apps.dock.forEach { AppIcon(it, Modifier.weight(1f), onOpen, tileSize = 66, labelSize = 13) }
             }
         }
     }
@@ -82,21 +83,6 @@ private fun HomePageTwo(onOpen: (AppItem) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AppGrid(Apps.page2, onOpen)
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "토토의 크리스마스 친구들",
-            fontSize = 18.sp,
-            color = SiyeonColors.Purple,
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.8f))
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-        )
-        Image(
-            painter = painterResource(R.drawable.sleigh),
-            contentDescription = "빨간 코 순록이 끄는 썰매에 산타 할아버지와 토토가 타고 있어요",
-            modifier = Modifier.fillMaxWidth(0.86f).aspectRatio(320f / 250f),
-        )
     }
 }
 
@@ -128,25 +114,31 @@ private fun ClockWidget() {
                     .background(Color(0xFFFFE3EC))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
-            TotoImage(Modifier.height(86.dp))
+            TotoImage(Modifier.height(88.dp), hat = true)
         }
     }
 }
 
 @Composable
 private fun AppGrid(apps: List<AppItem>, onOpen: (AppItem) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        apps.chunked(4).forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        apps.chunked(3).forEach { row ->
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 row.forEach { AppIcon(it, Modifier.weight(1f), onOpen) }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-fun AppIcon(item: AppItem, modifier: Modifier = Modifier, onOpen: (AppItem) -> Unit) {
+fun AppIcon(
+    item: AppItem,
+    modifier: Modifier = Modifier,
+    onOpen: (AppItem) -> Unit,
+    tileSize: Int = 80,
+    labelSize: Int = 16,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     // "통통 튀기": the tile squashes when pressed and springs back.
@@ -166,21 +158,22 @@ fun AppIcon(item: AppItem, modifier: Modifier = Modifier, onOpen: (AppItem) -> U
         Box(
             modifier = Modifier
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .size(60.dp)
-                .shadow(4.dp, RoundedCornerShape(20.dp))
-                .background(item.tile, RoundedCornerShape(20.dp)),
+                .size(tileSize.dp)
+                .shadow(4.dp, RoundedCornerShape((tileSize / 3).dp))
+                .background(item.tile, RoundedCornerShape((tileSize / 3).dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (item.icon != null) {
-                Image(painterResource(item.icon), contentDescription = null, modifier = Modifier.size(32.dp))
+                Image(painterResource(item.icon), contentDescription = null, modifier = Modifier.size((tileSize * 0.56f).dp))
             } else {
-                Text(item.iconText ?: "", fontSize = 22.sp, color = SiyeonColors.Purple)
+                Text(item.iconText ?: "", fontSize = (tileSize / 3).sp, color = SiyeonColors.Purple)
             }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             item.label,
-            fontSize = 12.sp,
+            fontSize = labelSize.sp,
+            fontWeight = FontWeight.Bold,
             color = SiyeonColors.Ink,
             style = GlowText,
             maxLines = 1,

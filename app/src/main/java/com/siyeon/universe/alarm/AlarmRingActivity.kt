@@ -1,8 +1,6 @@
 package com.siyeon.universe.alarm
 
 import android.app.NotificationManager
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.siyeon.universe.AppSettings
+import com.siyeon.universe.LoopSound
 import com.siyeon.universe.ui.BigButton
 import com.siyeon.universe.ui.GlowText
 import com.siyeon.universe.ui.SiyeonColors
@@ -44,7 +44,7 @@ import com.siyeon.universe.ui.rememberNow
 
 /** The wake-up screen: shows over the lock screen, plays the alarm sound and bounces 토토. */
 class AlarmRingActivity : ComponentActivity() {
-    private var player: MediaPlayer? = null
+    private val loop by lazy { LoopSound(this) }
     private var vibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +62,8 @@ class AlarmRingActivity : ComponentActivity() {
 
         val id = intent.getIntExtra(AlarmScheduler.EXTRA_ID, 0)
         getSystemService(NotificationManager::class.java).cancel(id)
-        startSound()
+        AppSettings.load(this)
+        startSound(AlarmStore.load(this).firstOrNull { it.id == id }?.sound)
 
         setContent {
             SiyeonTheme {
@@ -83,7 +84,7 @@ class AlarmRingActivity : ComponentActivity() {
                         Spacer(Modifier.height(60.dp))
                         Text(clock(now), fontSize = 80.sp, color = SiyeonColors.Purple, style = GlowText)
                         Text(
-                            "시연아, 일어날 시간이야!",
+                            "${AppSettings.calling()}, 일어날 시간이야!",
                             fontSize = 28.sp,
                             color = SiyeonColors.Ink,
                             textAlign = TextAlign.Center,
@@ -108,26 +109,8 @@ class AlarmRingActivity : ComponentActivity() {
         }
     }
 
-    private fun startSound() {
-        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        try {
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-                setDataSource(this@AlarmRingActivity, uri)
-                isLooping = true
-                prepare()
-                start()
-            }
-        } catch (e: Exception) {
-            player = null
-        }
+    private fun startSound(sound: String?) {
+        loop.start(sound, RingtoneManager.TYPE_ALARM)
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
@@ -138,11 +121,7 @@ class AlarmRingActivity : ComponentActivity() {
     }
 
     private fun stopSound() {
-        player?.let {
-            try { it.stop() } catch (_: Exception) {}
-            it.release()
-        }
-        player = null
+        loop.stop()
         vibrator?.cancel()
     }
 

@@ -50,7 +50,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.siyeon.universe.AppSettings
 import com.siyeon.universe.R
+import com.siyeon.universe.apps.loadPicture
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -105,15 +107,27 @@ fun koreanDate(t: LocalDateTime): String =
 
 /* ---------- pieces of the phone ---------- */
 
+/** The inner phone's background: the Christmas picture, or a picture chosen in 배경화면. */
 @Composable
 fun Wallpaper(modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(R.drawable.wallpaper),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        alignment = Alignment.BottomCenter,
-        modifier = modifier.fillMaxSize(),
-    )
+    val path = AppSettings.wallpaperPath
+    val custom = remember(path) { path?.let { loadPicture(it, 1600) } }
+    if (custom != null) {
+        Image(
+            bitmap = custom,
+            contentDescription = null,
+            contentScale = if (AppSettings.wallpaperFill) ContentScale.Crop else ContentScale.Fit,
+            modifier = modifier.fillMaxSize().background(SiyeonColors.Sky),
+        )
+    } else {
+        Image(
+            painter = painterResource(R.drawable.wallpaper),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.BottomCenter,
+            modifier = modifier.fillMaxSize(),
+        )
+    }
 }
 
 @Composable
@@ -264,17 +278,17 @@ fun BigButton(
             .clip(RoundedCornerShape(30.dp))
             .background(color)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text(text, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = textColor, maxLines = 1)
     }
 }
 
 @Composable
-fun TotoImage(modifier: Modifier = Modifier) {
+fun TotoImage(modifier: Modifier = Modifier, hat: Boolean = false) {
     Image(
-        painter = painterResource(R.drawable.toto),
+        painter = painterResource(if (hat) R.drawable.toto_hat else R.drawable.toto),
         contentDescription = "고양이 토토",
         modifier = modifier,
     )

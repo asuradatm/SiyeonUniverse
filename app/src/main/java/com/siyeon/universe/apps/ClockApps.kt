@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +44,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.siyeon.universe.AppSettings
+import com.siyeon.universe.LoopSound
+import com.siyeon.universe.SoundPickerRow
 import com.siyeon.universe.ui.AppScreen
 import com.siyeon.universe.ui.BigButton
 import com.siyeon.universe.ui.SiyeonColors
@@ -139,6 +143,8 @@ fun TimerApp(onBack: () -> Unit) {
     var leftMs by remember { mutableLongStateOf(60_000L) }
     var running by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
+    val loop = remember { LoopSound(context) }
+    DisposableEffect(Unit) { onDispose { loop.stop() } }
 
     LaunchedEffect(running) {
         var last = System.currentTimeMillis()
@@ -151,8 +157,7 @@ fun TimerApp(onBack: () -> Unit) {
         if (running && leftMs == 0L) {
             running = false
             finished = true
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(context, uri)?.play()
+            loop.start(AppSettings.timerSound, RingtoneManager.TYPE_RINGTONE)
         }
     }
 
@@ -203,6 +208,13 @@ fun TimerApp(onBack: () -> Unit) {
             color = SiyeonColors.Ink,
         )
         Spacer(Modifier.height(12.dp))
+        if (finished) {
+            BigButton("그만!", SiyeonColors.Lavender, textColor = Color.White, modifier = Modifier.fillMaxWidth()) {
+                loop.stop()
+                finished = false
+                setTotal(totalSec)
+            }
+        } else {
         if (!running) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BigButton("-1분", Color.White) { setTotal(totalSec - 60) }
@@ -221,6 +233,18 @@ fun TimerApp(onBack: () -> Unit) {
                 running = false
                 setTotal(totalSec)
             }
+        }
+        if (!running) {
+            Spacer(Modifier.height(16.dp))
+            SoundPickerRow(
+                current = AppSettings.timerSound,
+                type = RingtoneManager.TYPE_RINGTONE,
+                defaultLabel = "기본 벨소리",
+            ) {
+                AppSettings.timerSound = it
+                AppSettings.save(context)
+            }
+        }
         }
     }
 }

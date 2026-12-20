@@ -17,6 +17,16 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.siyeon.universe.alarm.AlarmScheduler
 import com.siyeon.universe.apps.AlarmApp
+import com.siyeon.universe.apps.AlbumApp
+import com.siyeon.universe.apps.CalendarApp
+import com.siyeon.universe.apps.DiaryApp
+import com.siyeon.universe.apps.DrawApp
+import com.siyeon.universe.apps.MemoApp
+import com.siyeon.universe.apps.PianoApp
+import com.siyeon.universe.apps.PinScreen
+import com.siyeon.universe.apps.RecorderApp
+import com.siyeon.universe.apps.SettingsApp
+import com.siyeon.universe.apps.WallpaperApp
 import com.siyeon.universe.apps.CalculatorApp
 import com.siyeon.universe.apps.ComingSoonApp
 import com.siyeon.universe.apps.FlashApp
@@ -34,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideRealPhoneBars()
+        AppSettings.load(this)
         AlarmScheduler.scheduleAll(this)
 
         setContent {
@@ -50,6 +61,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = screen != "lock" && !(screen == "home" && pager.currentPage == 0)) {
+                    if (screen == "pin") {
+                        screen = "lock"
+                        return@BackHandler
+                    }
                     if (screen == "home") {
                         scope.launch { pager.animateScrollToPage(0) }
                     } else {
@@ -57,9 +72,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                PhoneFrame(onHomeButton = { if (screen != "lock") goHome() }) {
+                PhoneFrame(onHomeButton = { if (screen != "lock" && screen != "pin") goHome() }) {
                     when {
-                        screen == "lock" -> LockScreen(onUnlock = { screen = "home" })
+                        screen == "lock" -> LockScreen(onUnlock = { screen = if (AppSettings.pin != null) "pin" else "home" })
+                        screen == "pin" -> PinScreen(title = "비밀번호를 눌러요", onCancel = { screen = "lock" }) { code ->
+                            val ok = code == AppSettings.pin
+                            if (ok) screen = "home"
+                            ok
+                        }
                         screen == "home" -> HomeScreen(pager) { app ->
                             when (val action = app.action) {
                                 is AppAction.Inside -> { screen = action.screen }
@@ -74,6 +94,18 @@ class MainActivity : ComponentActivity() {
                         screen == "calc" -> CalculatorApp(onBack = { screen = "home" })
                         screen == "flash" -> FlashApp(onBack = { screen = "home" })
                         screen == "game" -> GameApp(onBack = { screen = "home" })
+                        screen == "album" -> AlbumApp(onBack = { screen = "home" })
+                        screen == "wallpaper" -> WallpaperApp(onBack = { screen = "home" })
+                        screen == "piano" -> PianoApp(onBack = { screen = "home" })
+                        screen == "draw" -> DrawApp(onBack = { screen = "home" })
+                        screen == "memo" -> MemoApp(onBack = { screen = "home" })
+                        screen == "diary" -> DiaryApp(onBack = { screen = "home" })
+                        screen == "calendar" -> CalendarApp(onBack = { screen = "home" })
+                        screen == "record" -> RecorderApp(onBack = { screen = "home" })
+                        screen == "settings" -> SettingsApp(
+                            onBack = { screen = "home" },
+                            openWallpaper = { screen = "wallpaper" },
+                        )
                         screen.startsWith("soon:") ->
                             ComingSoonApp(screen.removePrefix("soon:"), onBack = { screen = "home" })
                         else -> {

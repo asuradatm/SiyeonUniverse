@@ -12,8 +12,18 @@ android {
         applicationId = "com.siyeon.universe"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    // A fixed test key so each new APK installs over the previous one.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("siyeon-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

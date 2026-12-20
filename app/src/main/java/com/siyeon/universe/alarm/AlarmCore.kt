@@ -15,7 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
-data class Alarm(val id: Int, val hour: Int, val minute: Int, val enabled: Boolean)
+data class Alarm(val id: Int, val hour: Int, val minute: Int, val enabled: Boolean, val sound: String? = null)
 
 /** Alarms are saved on the phone only, in the app's own storage. */
 object AlarmStore {
@@ -27,7 +27,10 @@ object AlarmStore {
         val arr = JSONArray(raw)
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
-            Alarm(o.getInt("id"), o.getInt("hour"), o.getInt("minute"), o.getBoolean("enabled"))
+            Alarm(
+                o.getInt("id"), o.getInt("hour"), o.getInt("minute"), o.getBoolean("enabled"),
+                o.optString("sound", "").ifEmpty { null },
+            )
         }.sortedWith(compareBy({ it.hour }, { it.minute }))
     }
 
@@ -36,7 +39,8 @@ object AlarmStore {
         alarms.forEach {
             arr.put(
                 JSONObject()
-                    .put("id", it.id).put("hour", it.hour).put("minute", it.minute).put("enabled", it.enabled),
+                    .put("id", it.id).put("hour", it.hour).put("minute", it.minute).put("enabled", it.enabled)
+                    .put("sound", it.sound ?: ""),
             )
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
@@ -119,7 +123,7 @@ class AlarmReceiver : BroadcastReceiver() {
         )
         val notification = NotificationCompat.Builder(context, AlarmScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_app_alarm)
-            .setContentTitle("시연아, 일어날 시간이야!")
+            .setContentTitle("일어날 시간이야!")
             .setContentText("토토가 깨우러 왔어요")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)

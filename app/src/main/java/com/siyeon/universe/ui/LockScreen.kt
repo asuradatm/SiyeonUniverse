@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.siyeon.universe.AppSettings
 import com.siyeon.universe.R
 import kotlin.math.roundToInt
 
@@ -58,14 +59,14 @@ fun LockScreen(onUnlock: () -> Unit) {
             Text(clock(now), fontSize = 80.sp, color = SiyeonColors.Purple, style = GlowText)
             Text(koreanDate(now), fontSize = 19.sp, color = SiyeonColors.Ink, style = GlowText)
             Spacer(Modifier.height(14.dp))
-            TotoBubble("시연아, 메리 크리스마스! 오늘도 같이 놀자")
+            TotoBubble("${AppSettings.calling()}, 메리 크리스마스! 오늘도 같이 놀자")
             Image(
                 painter = painterResource(R.drawable.sleigh),
                 contentDescription = "빨간 코 순록이 끄는 썰매에 산타 할아버지와 토토가 타고 있어요",
                 modifier = Modifier
                     .padding(top = 6.dp)
-                    .fillMaxWidth(0.8f)
-                    .aspectRatio(320f / 250f),
+                    .fillMaxWidth(0.92f)
+                    .aspectRatio(420f / 280f),
             )
             Spacer(Modifier.weight(1f))
             UnlockSlider(onUnlock)

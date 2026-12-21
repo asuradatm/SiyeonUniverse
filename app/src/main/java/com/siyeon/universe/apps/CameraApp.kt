@@ -1,13 +1,17 @@
 package com.siyeon.universe.apps
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -20,12 +24,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -35,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,27 +60,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.siyeon.universe.AppSettings
+import com.siyeon.universe.R
 import com.siyeon.universe.Sfx
 import com.siyeon.universe.ui.AppScreen
 import com.siyeon.universe.ui.BigButton
@@ -81,9 +96,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
 
-/* ---------------- looks: color filters and frames ---------------- */
+/* ---------------- looks ---------------- */
+
+/** Photos are 3:4 (portrait), the same shape as the frames. */
+private const val PHOTO_RATIO = 3f / 4f
 
 private val filterNames = listOf("원본", "뽀샤샤", "핑크빛", "흑백", "반짝이")
 
@@ -98,147 +118,142 @@ private fun filterMatrix(i: Int): FloatArray = when (i) {
     else -> floatArrayOf(1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)
 }
 
-private val frameNames = listOf("없음", "딸기", "크리스마스", "폴라로이드", "고양이 귀", "곰돌이 귀")
+/** Where the sparkles of the 반짝이 filter go (fractions of the photo). */
+private val sparkleSpots = listOf(
+    Triple(0.14f, 0.16f, 0.11f), Triple(0.86f, 0.12f, 0.08f), Triple(0.8f, 0.42f, 0.07f),
+    Triple(0.18f, 0.72f, 0.08f), Triple(0.88f, 0.82f, 0.1f),
+)
 
-private fun emojiPaint(size: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    textSize = size
-    textAlign = Paint.Align.CENTER
-}
+/** guide = show where the face should go (for ears and crown). */
+private class FrameDef(val name: String, val res: Int?, val guide: Boolean = false, val caption: Boolean = false)
 
-/** Draws the frame (and sparkles) on top of the photo. Used for the screen and the saved picture alike. */
-private fun drawDecor(c: android.graphics.Canvas, w: Float, h: Float, frame: Int, sparkle: Boolean) {
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = 0xFF2F2A28.toInt()
-        strokeWidth = w * 0.012f
-        strokeJoin = Paint.Join.ROUND
-    }
-    if (sparkle) {
-        val p = emojiPaint(w * 0.06f)
-        listOf(0.12f to 0.18f, 0.85f to 0.12f, 0.75f to 0.42f, 0.2f to 0.7f, 0.9f to 0.8f, 0.5f to 0.9f).forEach { (x, y) ->
-            c.drawText("✨", x * w, y * h, p)
-        }
-    }
-    when (frame) {
-        1 -> { // 딸기
-            val b = w * 0.06f
-            fill.color = 0xFFFFD6E7.toInt()
-            c.drawRect(0f, 0f, w, b, fill); c.drawRect(0f, h - b, w, h, fill)
-            c.drawRect(0f, 0f, b, h, fill); c.drawRect(w - b, 0f, w, h, fill)
-            val p = emojiPaint(b * 1.3f)
-            var x = b
-            while (x < w) { c.drawText("🍓", x, b * 0.95f, p); c.drawText("🍓", x, h - b * 0.1f, p); x += b * 2.2f }
-            var y = b * 3
-            while (y < h - b) { c.drawText("🍓", b / 2, y, p); c.drawText("🍓", w - b / 2, y, p); y += b * 2.2f }
-        }
-        2 -> { // 크리스마스
-            val b = w * 0.07f
-            fill.color = 0xFFE25A55.toInt()
-            c.drawRect(0f, 0f, w, b, fill); c.drawRect(0f, h - b, w, h, fill)
-            c.drawRect(0f, 0f, b, h, fill); c.drawRect(w - b, 0f, w, h, fill)
-            fill.color = 0xFF58A877.toInt()
-            val g = b * 0.35f
-            c.drawRect(b - g, b - g, w - b + g, b, fill); c.drawRect(b - g, h - b, w - b + g, h - b + g, fill)
-            c.drawRect(b - g, b, b, h - b, fill); c.drawRect(w - b, b, w - b + g, h - b, fill)
-            val p = emojiPaint(b * 1.5f)
-            c.drawText("🎄", b * 1.4f, b * 1.6f, p); c.drawText("🎄", w - b * 1.4f, b * 1.6f, p)
-            c.drawText("⭐", w / 2, b * 1.1f, p); c.drawText("🎁", b * 1.4f, h - b * 0.5f, p)
-            c.drawText("🎅", w - b * 1.4f, h - b * 0.5f, p)
-            val s = emojiPaint(b * 0.8f)
-            listOf(0.3f, 0.7f).forEach { c.drawText("❄️", it * w, b * 0.8f, s) }
-        }
-        3 -> { // 폴라로이드
-            val side = w * 0.05f
-            val bottom = h * 0.17f
-            fill.color = 0xFFFFFDF8.toInt()
-            c.drawRect(0f, 0f, w, side, fill); c.drawRect(0f, h - bottom, w, h, fill)
-            c.drawRect(0f, 0f, side, h, fill); c.drawRect(w - side, 0f, w, h, fill)
-            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF5B4B8A.toInt()
-                textSize = bottom * 0.32f
-                textAlign = Paint.Align.CENTER
-                isFakeBoldText = true
-            }
-            c.drawText("${AppSettings.childName}의 사진 · ${LocalDate.now().monthValue}월 ${LocalDate.now().dayOfMonth}일", w / 2, h - bottom * 0.4f, text)
-        }
-        4 -> { // 고양이 귀
-            val e = w * 0.2f
-            listOf(w * 0.18f, w * 0.82f).forEachIndexed { i, cx ->
-                val dir = if (i == 0) -1 else 1
-                val path = android.graphics.Path().apply {
-                    moveTo(cx - e * 0.55f, e * 0.75f)
-                    lineTo(cx + dir * e * 0.1f, -e * 0.05f + e * 0.08f)
-                    lineTo(cx + e * 0.55f, e * 0.75f)
-                    close()
-                }
-                fill.color = 0xFFFFFDF8.toInt(); c.drawPath(path, fill); c.drawPath(path, line)
-                val inner = android.graphics.Path().apply {
-                    moveTo(cx - e * 0.3f, e * 0.62f)
-                    lineTo(cx + dir * e * 0.07f, e * 0.2f)
-                    lineTo(cx + e * 0.3f, e * 0.62f)
-                    close()
-                }
-                fill.color = 0xFFF7C6CF.toInt(); c.drawPath(inner, fill)
-            }
-            val p = emojiPaint(w * 0.07f)
-            c.drawText("🐾", w * 0.1f, h * 0.95f, p); c.drawText("🐾", w * 0.9f, h * 0.95f, p)
-        }
-        5 -> { // 곰돌이 귀
-            val r = w * 0.11f
-            listOf(w * 0.16f, w * 0.84f).forEach { cx ->
-                fill.color = 0xFFB5825A.toInt(); c.drawCircle(cx, r * 0.9f, r, fill); c.drawCircle(cx, r * 0.9f, r, line)
-                fill.color = 0xFFF3DCC3.toInt(); c.drawCircle(cx, r * 0.95f, r * 0.55f, fill)
-            }
-            val p = emojiPaint(w * 0.07f)
-            c.drawText("🍯", w * 0.1f, h * 0.95f, p); c.drawText("🐻", w * 0.9f, h * 0.95f, p)
-        }
-    }
-}
+private val frames = listOf(
+    FrameDef("없음", null),
+    FrameDef("토토와 함께", R.drawable.frame_toto),
+    FrameDef("고양이 귀", R.drawable.frame_cat, guide = true),
+    FrameDef("토끼 귀", R.drawable.frame_bunny, guide = true),
+    FrameDef("곰돌이 귀", R.drawable.frame_bear, guide = true),
+    FrameDef("왕관", R.drawable.frame_crown, guide = true),
+    FrameDef("딸기", R.drawable.frame_strawberry),
+    FrameDef("크리스마스", R.drawable.frame_christmas),
+    FrameDef("폴라로이드", R.drawable.frame_polaroid, caption = true),
+)
+
+private val stickerChoices = listOf(
+    R.drawable.st_heart, R.drawable.st_star, R.drawable.st_sparkle, R.drawable.st_bow, R.drawable.st_strawberry,
+    R.drawable.st_flower, R.drawable.st_paw, R.drawable.st_crown, R.drawable.toto_wave, R.drawable.toto,
+    R.drawable.ic_app_mimic, R.drawable.ic_app_flash, R.drawable.ic_app_wallpaper_app, R.drawable.ic_app_ytmusic,
+    R.drawable.st_snow, R.drawable.st_holly, R.drawable.st_candy, R.drawable.st_ornament,
+)
+
+private fun captionText(): String =
+    "${AppSettings.childName}의 사진 · ${LocalDate.now().monthValue}월 ${LocalDate.now().dayOfMonth}일"
 
 /* ---------------- stickers ---------------- */
 
-private val stickerChoices = listOf("❤️", "⭐", "🎀", "🍓", "🐱", "🐰", "🌈", "✨", "🎄", "🎅", "❄️", "👑", "🌸", "🦄", "🍭")
-
-/** Position and size are kept as fractions of the photo, so they land in the same place when saved. */
-private class Sticker(val emoji: String, x: Float, y: Float) {
+/** Position and size are fractions of the photo, so they land in the same place when saved. */
+private class Sticker(val res: Int, val ratio: Float, x: Float, y: Float) {
     var x by mutableStateOf(x)
     var y by mutableStateOf(y)
     var scale by mutableStateOf(1f)
     var rotation by mutableStateOf(0f)
 }
 
-private const val STICKER_SIZE = 0.16f
+/** Sticker width as a part of the photo width, before resizing. */
+private const val STICKER_SIZE = 0.22f
 
-private fun renderPhoto(photo: Bitmap, filter: Int, frame: Int, stickers: List<Sticker>): Bitmap {
+private fun drawBitmapCentered(c: android.graphics.Canvas, bmp: Bitmap, cx: Float, cy: Float, width: Float, rotation: Float, paint: Paint) {
+    val height = width * bmp.height / bmp.width
+    c.save()
+    c.translate(cx, cy)
+    c.rotate(rotation)
+    c.drawBitmap(bmp, null, RectF(-width / 2, -height / 2, width / 2, height / 2), paint)
+    c.restore()
+}
+
+private fun renderPhoto(context: Context, photo: Bitmap, filter: Int, frame: FrameDef, stickers: List<Sticker>): Bitmap {
     val out = Bitmap.createBitmap(photo.width, photo.height, Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(out)
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(filterMatrix(filter)))
-    }
-    c.drawBitmap(photo, 0f, 0f, paint)
     val w = out.width.toFloat()
     val h = out.height.toFloat()
-    drawDecor(c, w, h, frame, filter == 4)
-    stickers.forEach { s ->
-        val size = w * STICKER_SIZE * s.scale
-        val p = emojiPaint(size)
-        c.save()
-        c.translate(s.x * w, s.y * h)
-        c.rotate(s.rotation)
-        c.drawText(s.emoji, 0f, size * 0.35f, p)
-        c.restore()
+    val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val colored = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(filterMatrix(filter)))
     }
+    c.drawBitmap(photo, 0f, 0f, colored)
+    val cache = HashMap<Int, Bitmap>()
+    fun bmp(res: Int) = cache.getOrPut(res) { BitmapFactory.decodeResource(context.resources, res) }
+    if (filter == 4) sparkleSpots.forEach { (x, y, s) -> drawBitmapCentered(c, bmp(R.drawable.st_sparkle), x * w, y * h, s * w, 0f, smooth) }
+    frame.res?.let { c.drawBitmap(bmp(it), null, RectF(0f, 0f, w, h), smooth) }
+    if (frame.caption) {
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF5B4B8A.toInt()
+            textSize = h * 0.038f
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        c.drawText(captionText(), w / 2, h * 0.905f, text)
+    }
+    stickers.forEach { s -> drawBitmapCentered(c, bmp(s.res), s.x * w, s.y * h, w * STICKER_SIZE * s.scale, s.rotation, smooth) }
     return out
 }
 
+/** Turns the camera picture upright, mirrors selfies like a mirror, shrinks it, and cuts it to 3:4. */
 private fun fixPhoto(src: Bitmap, rotation: Int, mirror: Boolean): Bitmap {
-    val maxSide = 1600f
-    val scale = (maxSide / maxOf(src.width, src.height)).coerceAtMost(1f)
     val m = Matrix()
-    m.postScale(if (mirror) -scale else scale, scale)
     m.postRotate(rotation.toFloat())
-    return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    if (mirror) m.postScale(-1f, 1f)
+    val upright = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+    var cw = upright.width
+    var ch = upright.height
+    if (cw.toFloat() / ch > PHOTO_RATIO) cw = (ch * PHOTO_RATIO).roundToInt() else ch = (cw / PHOTO_RATIO).roundToInt()
+    val cropped = Bitmap.createBitmap(upright, (upright.width - cw) / 2, (upright.height - ch) / 2, cw, ch)
+    val scale = (1600f / max(cw, ch)).coerceAtMost(1f)
+    return if (scale < 1f) Bitmap.createScaledBitmap(cropped, (cw * scale).roundToInt(), (ch * scale).roundToInt(), true) else cropped
+}
+
+/* ---------------- shared pieces ---------------- */
+
+@Composable
+private fun OptionChip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Text(
+        text,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        color = if (selected) Color.White else SiyeonColors.Ink,
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) SiyeonColors.Lavender else Color.White)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    )
+}
+
+@Composable
+private fun FrameChooser(selected: Int, onPick: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        frames.forEachIndexed { i, f -> OptionChip(f.name, selected == i) { onPick(i) } }
+    }
+}
+
+/** A dotted face outline so the child can line up with the ears or crown. */
+@Composable
+private fun FaceGuide() {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        drawOval(
+            color = Color.White.copy(alpha = 0.85f),
+            topLeft = Offset(w * 0.25f, h * 0.25f),
+            size = Size(w * 0.5f, h * 0.42f),
+            style = Stroke(width = 5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(22f, 16f))),
+        )
+    }
 }
 
 /* ---------------- the app ---------------- */
@@ -251,10 +266,11 @@ fun CameraApp(onBack: () -> Unit) {
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     var photo by remember { mutableStateOf<Bitmap?>(null) }
+    var frame by remember { mutableIntStateOf(1) }
 
     val shot = photo
     if (shot != null) {
-        DecorateScreen(shot, onRetake = { photo = null }, onBack = onBack)
+        DecorateScreen(shot, frame, onFrame = { frame = it }, onRetake = { photo = null }, onBack = onBack)
         return
     }
     AppScreen("카메라", SiyeonColors.Pink, onBack) {
@@ -266,13 +282,13 @@ fun CameraApp(onBack: () -> Unit) {
                 ask.launch(Manifest.permission.CAMERA)
             }
         } else {
-            CameraScreen(onShot = { photo = it })
+            CameraScreen(frame, onFrame = { frame = it }, onShot = { photo = it })
         }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: (Bitmap) -> Unit) {
+private fun ColumnScope.CameraScreen(frameIndex: Int, onFrame: (Int) -> Unit, onShot: (Bitmap) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -282,11 +298,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: 
     var flash by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
-    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    @Suppress("DEPRECATION")
+    val imageCapture = remember {
+        ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setTargetAspectRatio(AspectRatio.RATIO_4_3)
+            .build()
+    }
+    val frame = frames[frameIndex]
 
     LaunchedEffect(front) {
         val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(context).get() }
-        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+        @Suppress("DEPRECATION")
+        val preview = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).build()
+            .also { it.setSurfaceProvider(previewView.surfaceProvider) }
         val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         try {
             provider.unbindAll()
@@ -300,6 +325,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: 
         busy = true
         Sfx.play("shutter")
         flash = true
+        val selfie = front
         imageCapture.takePicture(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
@@ -308,7 +334,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: 
                     val raw = image.toBitmap()
                     image.close()
                     busy = false
-                    onShot(fixPhoto(raw, rotation, front))
+                    onShot(fixPhoto(raw, rotation, selfie))
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -323,19 +349,38 @@ private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: 
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .weight(1f)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color.Black),
-        contentAlignment = Alignment.Center,
-    ) {
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        if (countdown > 0) Text("$countdown", fontSize = 120.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        if (flash) Box(Modifier.fillMaxSize().background(Color.White))
+    Text("먼저 테두리를 고르고 찍어요", fontSize = 15.sp, color = SiyeonColors.SoftPurple)
+    Spacer(Modifier.height(4.dp))
+    FrameChooser(frameIndex, onFrame)
+    Spacer(Modifier.height(8.dp))
+    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .aspectRatio(PHOTO_RATIO, matchHeightConstraintsFirst = true)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+            if (frame.guide) FaceGuide()
+            frame.res?.let {
+                Image(painterResource(it), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+            }
+            if (frame.guide && countdown == 0) {
+                Text(
+                    "얼굴을 점선 안에 맞춰요",
+                    fontSize = 15.sp,
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.35f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+            if (countdown > 0) Text("$countdown", fontSize = 120.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            if (flash) Box(Modifier.fillMaxSize().background(Color.White))
+        }
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -344,7 +389,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: 
         BigButton(if (timer) "⏱ 3초" else "⏱ 바로", Color.White) { timer = !timer }
         Box(
             modifier = Modifier
-                .size(82.dp)
+                .size(80.dp)
                 .clip(CircleShape)
                 .background(Color.White)
                 .border(6.dp, SiyeonColors.Lavender, CircleShape)
@@ -367,30 +412,27 @@ private fun androidx.compose.foundation.layout.ColumnScope.CameraScreen(onShot: 
         )
         BigButton("🔄 바꾸기", Color.White) { front = !front }
     }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(12.dp))
 }
 
 @Composable
-private fun DecorateScreen(photo: Bitmap, onRetake: () -> Unit, onBack: () -> Unit) {
+private fun DecorateScreen(photo: Bitmap, frameIndex: Int, onFrame: (Int) -> Unit, onRetake: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val image = remember(photo) { photo.asImageBitmap() }
     var filter by remember { mutableIntStateOf(0) }
-    var frame by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableIntStateOf(0) } // 0 필터, 1 테두리, 2 스티커
+    var tab by remember { mutableIntStateOf(2) } // 0 필터, 1 테두리, 2 스티커
     val stickers = remember { mutableStateListOf<Sticker>() }
     var selected by remember { mutableStateOf<Sticker?>(null) }
+    val frame = frames[frameIndex]
 
-    fun saveToAlbum(): java.io.File = AlbumStore.save(context, renderPhoto(photo, filter, frame, stickers.toList()), "photo")
+    fun saveToAlbum(): java.io.File =
+        AlbumStore.save(context, renderPhoto(context, photo, filter, frame, stickers.toList()), "photo")
 
     AppScreen("꾸미기", SiyeonColors.Pink, onBack) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center,
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             val ratio = photo.width.toFloat() / photo.height
-            val boxRatio = maxWidth / maxHeight
-            val w = if (ratio > boxRatio) maxWidth else maxHeight * ratio
+            val w = if (ratio > maxWidth / maxHeight) maxWidth else maxHeight * ratio
             val h = w / ratio
             val wPx = with(density) { w.toPx() }
             val hPx = with(density) { h.toPx() }
@@ -398,7 +440,36 @@ private fun DecorateScreen(photo: Bitmap, onRetake: () -> Unit, onBack: () -> Un
                 modifier = Modifier
                     .size(w, h)
                     .clip(RoundedCornerShape(12.dp))
-                    .pointerInput(Unit) { detectTapGestures { selected = null } },
+                    .pointerInput(wPx, hPx) {
+                        // Touch a sticker to pick it and drag it. Two fingers anywhere: resize and turn it.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val hit = stickers.lastOrNull { s ->
+                                val half = wPx * STICKER_SIZE * s.scale / 2 * max(1f, s.ratio)
+                                hypot(down.position.x - s.x * wPx, down.position.y - s.y * hPx) < half
+                            }
+                            if (hit != null) selected = hit
+                            var moved = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val fingers = event.changes.count { it.pressed }
+                                if (fingers == 0) break
+                                val target = selected
+                                if (target != null && (hit != null || fingers >= 2)) {
+                                    val pan = event.calculatePan()
+                                    val zoom = event.calculateZoom()
+                                    val turn = event.calculateRotation()
+                                    if (pan != Offset.Zero || zoom != 1f || turn != 0f) moved = true
+                                    target.x = (target.x + pan.x / wPx).coerceIn(0f, 1f)
+                                    target.y = (target.y + pan.y / hPx).coerceIn(0f, 1f)
+                                    target.scale = (target.scale * zoom).coerceIn(0.3f, 5f)
+                                    target.rotation += turn
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            }
+                            if (hit == null && !moved) selected = null
+                        }
+                    },
             ) {
                 Image(
                     bitmap = image,
@@ -407,86 +478,99 @@ private fun DecorateScreen(photo: Bitmap, onRetake: () -> Unit, onBack: () -> Un
                     colorFilter = ColorFilter.colorMatrix(ColorMatrix(filterMatrix(filter))),
                     modifier = Modifier.fillMaxSize(),
                 )
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawIntoCanvas { drawDecor(it.nativeCanvas, size.width, size.height, frame, filter == 4) }
+                if (filter == 4) {
+                    sparkleSpots.forEach { (x, y, s) ->
+                        val sw = with(density) { (wPx * s).toDp() }
+                        Image(
+                            painterResource(R.drawable.st_sparkle), null,
+                            modifier = Modifier
+                                .offset { IntOffset((x * wPx - wPx * s / 2).roundToInt(), (y * hPx - wPx * s / 2).roundToInt()) }
+                                .width(sw),
+                        )
+                    }
+                }
+                frame.res?.let {
+                    Image(painterResource(it), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                }
+                if (frame.caption) {
+                    Text(
+                        captionText(),
+                        fontSize = with(density) { (hPx * 0.038f).toSp() },
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF5B4B8A),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { (hPx * 0.075f).toDp() }),
+                    )
                 }
                 stickers.forEach { s ->
-                    val sizePx = wPx * STICKER_SIZE * s.scale
-                    val sizeSp = with(density) { sizePx.toSp() }
-                    Text(
-                        s.emoji,
-                        fontSize = sizeSp,
+                    val widthPx = wPx * STICKER_SIZE * s.scale
+                    val heightPx = widthPx * s.ratio
+                    Image(
+                        painterResource(s.res),
+                        contentDescription = "스티커",
                         modifier = Modifier
-                            .offset { IntOffset((s.x * wPx - sizePx * 0.6f).roundToInt(), (s.y * hPx - sizePx * 0.65f).roundToInt()) }
+                            .offset { IntOffset((s.x * wPx - widthPx / 2).roundToInt(), (s.y * hPx - heightPx / 2).roundToInt()) }
+                            .size(with(density) { widthPx.toDp() }, with(density) { heightPx.toDp() })
                             .graphicsLayer { rotationZ = s.rotation }
                             .then(
                                 if (selected === s) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier,
-                            )
-                            .pointerInput(s) {
-                                detectTransformGestures { _, pan, zoom, rotate ->
-                                    selected = s
-                                    s.x = (s.x + pan.x / wPx).coerceIn(0f, 1f)
-                                    s.y = (s.y + pan.y / hPx).coerceIn(0f, 1f)
-                                    s.scale = (s.scale * zoom).coerceIn(0.4f, 4f)
-                                    s.rotation += rotate
-                                }
-                            }
-                            .pointerInput(s) { detectTapGestures { selected = s } },
+                            ),
                     )
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+        val pick = selected
+        if (pick != null) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                OptionChip("➖ 작게", false, Modifier.weight(1f)) { pick.scale = (pick.scale / 1.2f).coerceAtLeast(0.3f) }
+                OptionChip("➕ 크게", false, Modifier.weight(1f)) { pick.scale = (pick.scale * 1.2f).coerceAtMost(5f) }
+                OptionChip("↺", false, Modifier.weight(0.7f)) { pick.rotation -= 15f }
+                OptionChip("↻", false, Modifier.weight(0.7f)) { pick.rotation += 15f }
+                OptionChip("🗑 지우기", false, Modifier.weight(1.1f)) {
+                    stickers.remove(pick)
+                    selected = null
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("🎨 필터", "🖼️ 테두리", "⭐ 스티커").forEachIndexed { i, name ->
-                Text(
-                    name,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    color = if (tab == i) Color.White else SiyeonColors.Ink,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (tab == i) SiyeonColors.Lavender else Color.White)
-                        .clickable { tab = i }
-                        .padding(vertical = 8.dp),
-                )
+                OptionChip(name, tab == i, Modifier.weight(1f)) { tab = i }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            when (tab) {
-                0 -> filterNames.forEachIndexed { i, n -> OptionChip(n, filter == i) { filter = i } }
-                1 -> frameNames.forEachIndexed { i, n -> OptionChip(n, frame == i) { frame = i } }
-                else -> {
-                    stickerChoices.forEach { e ->
-                        Text(
-                            e,
-                            fontSize = 30.sp,
+        if (tab == 1) {
+            FrameChooser(frameIndex, onFrame)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (tab == 0) {
+                    filterNames.forEachIndexed { i, n -> OptionChip(n, filter == i) { filter = i } }
+                } else {
+                    stickerChoices.forEach { res ->
+                        val painter = painterResource(res)
+                        val ratio = painter.intrinsicSize.height / painter.intrinsicSize.width
+                        Box(
                             modifier = Modifier
+                                .size(52.dp)
                                 .clip(CircleShape)
                                 .background(Color.White)
                                 .clickable {
-                                    val s = Sticker(e, 0.5f, 0.45f)
+                                    val s = Sticker(res, if (ratio.isFinite() && ratio > 0f) ratio else 1f, 0.5f, 0.5f)
                                     stickers.add(s)
                                     selected = s
                                     Sfx.play("pop")
                                 }
                                 .padding(6.dp),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(painter, contentDescription = "스티커 붙이기", modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
-            }
-        }
-        if (selected != null) {
-            Spacer(Modifier.height(6.dp))
-            BigButton("선택한 스티커 지우기", Color.White, Modifier.fillMaxWidth()) {
-                selected?.let { stickers.remove(it) }
-                selected = null
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -506,19 +590,4 @@ private fun DecorateScreen(photo: Bitmap, onRetake: () -> Unit, onBack: () -> Un
         }
         Spacer(Modifier.height(12.dp))
     }
-}
-
-@Composable
-private fun OptionChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        color = if (selected) Color.White else SiyeonColors.Ink,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) SiyeonColors.Lavender else Color.White)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-    )
 }
